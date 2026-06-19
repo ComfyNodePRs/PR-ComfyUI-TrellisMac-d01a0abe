@@ -1,0 +1,238 @@
+# ComfyUI-TrellisMac
+
+<p align="center">
+  <strong>TRELLIS.2 image-to-3D on Apple Silicon — inside ComfyUI.</strong><br>
+  Three nodes. No CUDA. The same code path that <code>trellis-mac/generate.py</code> uses.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-black?logo=apple" />
+  <img src="https://img.shields.io/badge/PyTorch-MPS-blue?logo=pytorch" />
+  <img src="https://img.shields.io/badge/ComfyUI-custom%20node-orange?logo=comfyui" />
+</p>
+
+---
+
+## What is this?
+
+A **lean ComfyUI node pack** that wraps [trellis-mac](https://github.com/shivampkumar/trellis-mac) — the Apple Silicon port of Microsoft's [TRELLIS.2](https://github.com/microsoft/TRELLIS) image-to-3D model. Drop an image in, get a textured `.glb` out, preview it in 3D — all on MPS, no NVIDIA required.
+
+```
+LoadImage → TrellisMacLoader → TrellisMacGenerate → TrellisMacExport → Preview3D
+```
+
+### Why a separate plugin and not the existing ComfyUI-Trellis2?
+
+[ComfyUI-Trellis2](https://github.com/visualbruno/ComfyUI-Trellis2) targets the original NVIDIA/Microsoft repo. It's 7,400 lines, imports `cumesh`, `nvdiffrast`, `pymeshlab`, `meshlib` at top level, hardcodes `.cuda()` everywhere, and calls a forked `pipeline.run()` with CUDA-specific params. None of that works on Apple Silicon.
+
+This pack instead wraps the **exact code path already proven to work on Mac** — `generate.py`'s `pipeline.run()` → Metal `o_voxel` bake → KDTree fallback → GLB export — in ~800 lines. No ported CUDA code, no forked pipeline, no guessing.
+
+---
+
+## Prerequisites
+
+### 1. trellis-mac (the model + backends)
+
+You need a working [trellis-mac](https://github.com/shivampkumar/trellis-mac) install. If you've already run its `setup.sh` and generated a `.glb` with `generate.py`, you're good — the model weights (~16 GB), Metal backends, and patched pipeline are all there.
+
+```bash
+git clone https://github.com/shivampkumar/trellis-mac
+cd trellis-mac
+./setup.sh
+```
+
+### ⚠️ 2. HuggingFace model access (gated models)
+
+TRELLIS.2 uses two gated models that require you to accept their license on HuggingFace **before** downloading weights. Without this, the pipeline will fail at load time with an authentication error.
+
+**You must request access to and accept the license for:**
+
+| Model | Link | Why it's needed |
+|---|---|---|
+| **facebook/dinov3-vitl16-pretrain-lvd1689m** | [Request access](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m) | Image feature extractor — runs on every input image |
+| **briaai/RMBG-2.0** | [Request access](https://huggingface.co/briaai/RMBG-2.0) | Background removal preprocessing |
+
+Then authenticate:
+
+```bash
+huggingface-cli login
+# Paste your HF token (get one at https://huggingface.co/settings/tokens)
+```
+
+If `trellis-mac` already generated successfully for you, you've already done this and can skip it.
+
+### 3. ComfyUI
+
+Any recent ComfyUI install works. The key requirement: **you must launch ComfyUI using trellis-mac's Python environment** so the nodes can import `trellis2`, `o_voxel`, `flex_gemm`, and the Metal backends.
+
+ComfyUI may need a couple of extra deps that aren't in trellis-mac's venv:
+
+```bash
+/path/to/trellis-mac/.venv/bin/pip install einops torchsde
+```
+
+---
+
+## Install
+
+1. **Symlink or copy this folder** into ComfyUI's `custom_nodes/`:
+
+```bash
+ln -s /path/to/ComfyUI-TrellisMac /path/to/ComfyUI/custom_nodes/ComfyUI-TrellisMac
+```
+
+2. **Launch ComfyUI** with trellis-mac's venv:
+
+```bash
+cd /path/to/ComfyUI
+/path/to/trellis-mac/.venv/bin/python main.py
+```
+
+3. **Load the example workflow**: `workflows/mesh_only.json`
+
+### How the plugin finds trellis-mac
+
+It looks in this order (first win):
+
+1. **`TRELLIS_MAC_PATH`** env var — set it if trellis-mac is in a non-standard location
+2. **`config.json`** next to this plugin — the Loader node's `trellis_mac_path` input writes here (persists across runs)
+3. **Heuristic** — walks up the directory tree looking for a sibling `trellis-mac/`
+4. **Fallback** — the hardcoded path in `_pipeline.py` (you can edit it)
+
+---
+
+## The Nodes
+
+### 📦 TrellisMacLoader — *Load TrellisMac Pipeline*
+
+Loads `microsoft/TRELLIS.2-4B` from HuggingFace, moves it to MPS, caches it for the session.
+
+| Input | Type | Default | Description |
+|---|---|---|---|
+| `model_path` | STRING | `microsoft/TRELLIS.2-4B` | HuggingFace model ID or local path |
+| `reload` | BOOLEAN | `false` | Force reload (clears session cache) |
+| `trellis_mac_path` | STRING | *(empty)* | Override trellis-mac location (persists to config.json) |
+
+**Output:** `pipeline` (TRELLIS_PIPELINE)
+
+---
+
+### 🎨 TrellisMacGenerate — *TrellisMac Image to 3D*
+
+The core node. Takes a ComfyUI image, runs the full TRELLIS.2 pipeline, outputs a mesh with voxel texture data.
+
+| Input | Type | Default | Description |
+|---|---|---|---|
+| `pipeline` | TRELLIS_PIPELINE | *(from Loader)* | The loaded pipeline |
+| `image` | IMAGE | *(from LoadImage)* | Input image (any ComfyUI image node) |
+| `seed` | INT | `42` | Random seed |
+| `pipeline_type` | COMBO | `512` | `512` (fastest) · `1024` · `1024_cascade` (best quality) |
+| `steps` | INT | `0` | Sampler steps per phase (`0` = use pipeline defaults, usually 12) |
+| `num_samples` | INT | `1` | Number of meshes to generate |
+
+**Output:** `mesh` (MESHWITHVOXEL) — the raw MeshWithVoxel object with vertices, faces, voxel attrs, UVs, etc.
+
+---
+
+### 💾 TrellisMacExport — *Export TrellisMac Mesh*
+
+Bakes PBR textures and writes a 3D file to ComfyUI's output directory. The `glb_path` output plugs straight into ComfyUI's built-in **Preview3D** node.
+
+Automatically selects the best bake method:
+
+1. **🪲 Metal** — `o_voxel.postprocess.to_glb` + `mtldiffrast` (fastest, GPU-accelerated)
+2. **🌳 KDTree** — `xatlas` UV unwrap + `scipy` nearest-voxel lookup (CPU fallback, same quality)
+3. **🟦 Vertex colors** — bare geometry with vertex colors (if no voxel data)
+
+Pre-simplifies meshes to ≤200K faces before baking to keep things fast.
+
+| Input | Type | Default | Description |
+|---|---|---|---|
+| `mesh` | MESHWITHVOXEL | *(from Generate)* | The mesh to export |
+| `filename_prefix` | STRING | `TrellisMac/3D` | Output subfolder/name in ComfyUI's output dir |
+| `file_format` | COMBO | `glb` | `glb` · `obj` · `ply` |
+| `texture_size` | COMBO | `1024` | PBR texture resolution: `512` · `1024` · `2048` |
+| `bake_texture` | BOOLEAN | `true` | Disable for vertex-color-only export (faster) |
+| `also_obj` | BOOLEAN | `false` | Also write a plain `.obj` alongside the GLB |
+
+**Output:** `glb_path` (STRING) · `relative_path` (STRING)
+
+---
+
+## Example Workflow
+
+Load `workflows/mesh_only.json` in ComfyUI. It wires up:
+
+```
+LoadImage → Load TrellisMac Pipeline → TrellisMac Image to 3D → Export TrellisMac Mesh → Preview 3D
+```
+
+Drop in any image and hit Queue. First run downloads ~16 GB of model weights (only once, cached by HuggingFace).
+
+---
+
+## Troubleshooting
+
+### "ERROR: The decoder produced an empty mesh" (GPU watchdog)
+
+This is the **macOS GPU watchdog** killing a long-running Metal kernel in the SLat decoder. The Metal error (`kIOGPUCommandBufferCallbackErrorImpactingInteractivity`) prints to stderr but doesn't raise a Python exception, so execution continues with corrupt data.
+
+Workarounds, cheapest first:
+
+1. **Run headless** — close the lid / unplug external displays, re-run over SSH. The watchdog tightens with WindowServer load.
+2. **`MTL_CAPTURE_ENABLED=1`** at launch — extends the timeout as a side effect of Metal-debugger mode.
+3. **`SPARSE_CONV_BACKEND=none`** at launch — slower path, may avoid the triggering dispatch.
+
+### Metal bake fails, falls back to KDTree
+
+Expected on some meshes. `mtlbvh` can crash on very large meshes. The KDTree fallback produces the same PBR result, just slower. No action needed.
+
+### "Not logged into HuggingFace" / model download fails
+
+You need to [accept the license](#-2-huggingface-model-access-gated-models) for the gated models and authenticate with `huggingface-cli login`.
+
+### Nodes don't appear in ComfyUI
+
+Make sure you're using trellis-mac's venv (`/path/to/trellis-mac/.venv/bin/python main.py`) and the symlink is in `custom_nodes/`. Check ComfyUI's terminal output for import errors.
+
+---
+
+## How it works (technical)
+
+| Aspect | Detail |
+|---|---|
+| **Pipeline** | Stock `Trellis2ImageTo3DPipeline.from_pretrained()` + `pipeline.run()` — no forked code |
+| **Device** | MPS (`pipeline.to(torch.device("mps"))`) |
+| **Backends** | Attention: SDPA · Conv: flex_gemm (or `none` fallback) · set via runtime setters (not env vars) |
+| **Texture bake** | Metal `o_voxel` → KDTree CPU → vertex-color fallback |
+| **Pipeline caching** | Loaded once per ComfyUI session, reused across queue runs |
+| **Watchdog detection** | Catches empty-mesh signatures and surfaces actionable error |
+
+### Architecture
+
+```
+ComfyUI-TrellisMac/
+├── __init__.py          # ComfyUI entrypoint — NODE_CLASS_MAPPINGS
+├── nodes.py             # The 3 node classes (Loader, Generate, Export)
+├── _pipeline.py         # Path resolution, sys.path setup, cached pipeline loader
+├── _bake.py             # Bake branches: Metal / KDTree / vertex-color
+├── _watchdog.py         # macOS GPU watchdog detection + help message
+├── workflows/
+│   └── mesh_only.json   # Example workflow
+└── README.md
+```
+
+All ML code paths are lifted from [trellis-mac/generate.py](https://github.com/shivampkumar/trellis-mac/blob/main/generate.py). No new inference logic.
+
+---
+
+## Credits
+
+- [TRELLIS.2](https://github.com/microsoft/TRELLIS) — Microsoft Research
+- [trellis-mac](https://github.com/shivampkumar/trellis-mac) — Apple Silicon port by shivampkumar
+- [ComfyUI-Trellis2](https://github.com/visualbruno/ComfyUI-Trellis2) — reference architecture (NVIDIA version)
+- [o-voxel](https://github.com/pedronaugusto/o-voxel) — Metal-accelerated voxel processing by pedronaugusto
+
+## License
+
+MIT
