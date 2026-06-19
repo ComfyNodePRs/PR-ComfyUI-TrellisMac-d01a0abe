@@ -229,9 +229,35 @@ Drop in any image and hit Queue. First run downloads ~16 GB of model weights (on
 
 ## Troubleshooting
 
+Start with the doctor:
+
+```bash
+/path/to/ComfyUI/.venv/bin/python custom_nodes/ComfyUI-TrellisMac/doctor.py
+```
+
+If it reports a missing package, rerun `install.py` with the same Python that launches ComfyUI.
+
+### Model download or authentication fails
+
+Accept the gated model licenses, then authenticate with `hf auth login`. See [HuggingFace model access](#-2-huggingface-model-access-gated-models).
+
+### Nodes don't appear in ComfyUI
+
+Make sure the node folder is in `custom_nodes/`, restart ComfyUI, and check the ComfyUI startup log for import errors.
+
+### MPS fallback warning in `doctor.py`
+
+Run ComfyUI with `PYTORCH_ENABLE_MPS_FALLBACK=1`. Either use `launch_comfy_trellis.command` or run:
+
+```bash
+launchctl setenv PYTORCH_ENABLE_MPS_FALLBACK 1
+```
+
+Then fully quit and reopen ComfyUI.
+
 ### "ERROR: The decoder produced an empty mesh" (GPU watchdog)
 
-This is the **macOS GPU watchdog** killing a long-running Metal kernel in the SLat decoder. The Metal error (`kIOGPUCommandBufferCallbackErrorImpactingInteractivity`) prints to stderr but doesn't raise a Python exception, so execution continues with corrupt data.
+This is the macOS GPU watchdog killing a long-running Metal kernel in the SLat decoder. It is workload/display-load dependent, not usually an install problem.
 
 Workarounds, cheapest first:
 
@@ -242,41 +268,6 @@ Workarounds, cheapest first:
 ### Metal bake fails, falls back to KDTree
 
 Expected on some meshes. `mtlbvh` can crash on very large meshes. The KDTree fallback produces the same PBR result, just slower. No action needed.
-
-### "Not logged into HuggingFace" / model download fails
-
-You need to [accept the license](#-2-huggingface-model-access-gated-models) for the gated models and authenticate with `hf auth login`.
-
-### Nodes don't appear in ComfyUI
-
-Make sure the node folder is in `custom_nodes/`, restart ComfyUI, and check the terminal output for import errors.
-
-### `ModuleNotFoundError: No module named 'sqlalchemy'`
-
-You are probably launching ComfyUI with trellis-mac's venv. Launch ComfyUI with its normal Python environment and install the trellis-mac dependencies into that environment instead.
-
-### `ModuleNotFoundError: No module named 'easydict'`, `flex_gemm`, or `o_voxel`
-
-The ComfyUI Python environment is missing trellis-mac dependencies. Run:
-
-```bash
-/path/to/ComfyUI/.venv/bin/python custom_nodes/ComfyUI-TrellisMac/install.py \
-  --trellis-mac /path/to/trellis-mac
-```
-
-### `RuntimeError: Invalid buffer size`
-
-Check that `steps` is not accidentally set to a huge value. Use `steps = 0` for TRELLIS.2 defaults. The example workflow uses `512 - fast`, `steps = 0`, and `num_samples = 1`.
-
-### MPS fallback warning in `doctor.py`
-
-Run ComfyUI with `PYTORCH_ENABLE_MPS_FALLBACK=1`. Either use `launch_comfy_trellis.command` or run:
-
-```bash
-launchctl setenv PYTORCH_ENABLE_MPS_FALLBACK 1
-```
-
-Then restart ComfyUI normally.
 
 ---
 
