@@ -220,6 +220,13 @@ def export_mesh(mesh_out, glb_path, texture_size=1024, bake_texture=True,
     `glb_path` is the absolute output path (already resolved by the node).
     Returns the glb_path.
     """
+    try:
+        texture_size = int(texture_size)
+    except (TypeError, ValueError):
+        raise ValueError(f"texture_size must be 512, 1024, or 2048; got {texture_size!r}")
+    if texture_size not in (512, 1024, 2048):
+        raise ValueError(f"texture_size must be 512, 1024, or 2048; got {texture_size}")
+
     has_voxels = hasattr(mesh_out, "attrs") and mesh_out.attrs is not None
 
     if has_voxels and bake_texture:

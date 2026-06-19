@@ -54,7 +54,7 @@
       ],
       "title": "TrellisMac Image to 3D",
       "properties": {"Node name for S&R": "TrellisMacGenerate"},
-      "widgets_values": [42, "512", 0, 1]
+      "widgets_values": [42, "512 - fast", 0, 1]
     },
     {
       "id": 4,
@@ -73,7 +73,7 @@
       ],
       "title": "Export TrellisMac Mesh",
       "properties": {"Node name for S&R": "TrellisMacExport"},
-      "widgets_values": ["TrellisMac/3D", "glb", 1024, true, false]
+      "widgets_values": ["TrellisMac/3D", "glb", "1024", true, false]
     },
     {
       "id": 5,

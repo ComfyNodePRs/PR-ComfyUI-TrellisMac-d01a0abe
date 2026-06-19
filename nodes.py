@@ -24,6 +24,18 @@ CATEGORY = "TrellisMac"
 TYPE_PIPELINE = "TRELLIS_PIPELINE"
 TYPE_MESH = "MESHWITHVOXEL"
 
+PIPELINE_TYPE_CHOICES = [
+    "512 - fast",
+    "1024 - higher quality",
+    "1024_cascade - best quality",
+]
+
+PIPELINE_TYPE_MAP = {
+    "512 - fast": "512",
+    "1024 - higher quality": "1024",
+    "1024_cascade - best quality": "1024_cascade",
+}
+
 
 def _tensor_to_pil(image_tensor: torch.Tensor):
     """
@@ -43,6 +55,18 @@ def _tensor_to_pil(image_tensor: torch.Tensor):
 
 class TrellisMacLoader:
     """Loads the TRELLIS.2 pipeline onto MPS. Cached for the session."""
+
+    DESCRIPTION = (
+        "Loads the TRELLIS.2 image-to-3D pipeline onto Apple Silicon (MPS).\n\n"
+        "Launch ComfyUI with PYTORCH_ENABLE_MPS_FALLBACK=1 and set "
+        "TRELLIS_MAC_PATH if trellis-mac is not auto-detected.\n\n"
+        "First run downloads ~16 GB of model weights (cached after that).\n"
+        "Requires HuggingFace auth and accepted licenses for:\n"
+        "  • facebook/dinov3-vitl16-pretrain-lvd1689m\n"
+        "  • briaai/RMBG-2.0\n\n"
+        "This node caches the pipeline for the session — it only loads once.\n"
+        "Set reload=True to force a re-load."
+    )
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -83,6 +107,15 @@ class TrellisMacLoader:
 class TrellisMacGenerate:
     """Run image→3D generation. The core node."""
 
+    DESCRIPTION = (
+        "Generates a 3D mesh from a single image using TRELLIS.2 on MPS.\n\n"
+        "• pipeline_type: 512 (fastest) · 1024 · 1024_cascade (best quality)\n"
+        "• steps: 0 = use pipeline defaults (usually 12). Higher = more detail, slower.\n"
+        "• seed: change for different results from the same image.\n\n"
+        "If the mesh comes out empty, see the Loader node's notes about the "
+        "macOS GPU watchdog workaround."
+    )
+
     @classmethod
     def INPUT_TYPES(cls):
         return {
@@ -90,7 +123,7 @@ class TrellisMacGenerate:
                 "pipeline": (TYPE_PIPELINE,),
                 "image": ("IMAGE",),
                 "seed": ("INT", {"default": 42, "min": 0, "max": 2**32 - 1}),
-                "pipeline_type": (["512", "1024", "1024_cascade"],),
+                "pipeline_type": (PIPELINE_TYPE_CHOICES,),
                 "steps": (
                     "INT",
                     {"default": 0, "min": 0, "max": 200,
@@ -108,11 +141,39 @@ class TrellisMacGenerate:
     CATEGORY = CATEGORY
 
     def generate(self, pipeline, image, seed, pipeline_type, steps, num_samples=1):
+        try:
+            steps = int(steps)
+        except (TypeError, ValueError):
+            raise ValueError(f"steps must be an integer or 0 for defaults; got {steps!r}")
+        if steps > 200:
+            raise ValueError(
+                f"steps={steps} is almost certainly a broken workflow value. "
+                "Use steps=0 for TRELLIS.2 defaults, or a small value like 8-20. "
+                "A value like 1024 can request tens of GB of MPS memory."
+            )
+        try:
+            num_samples = int(num_samples)
+        except (TypeError, ValueError):
+            raise ValueError(f"num_samples must be an integer; got {num_samples!r}")
+        try:
+            pipeline_type = PIPELINE_TYPE_MAP[pipeline_type]
+        except KeyError:
+            raise ValueError(
+                f"pipeline_type must be one of {PIPELINE_TYPE_CHOICES}; "
+                f"got {pipeline_type!r}"
+            )
+
         pil_img = _tensor_to_pil(image)
 
         # steps=0 means "use pipeline.json defaults" — pass no override.
         # Mirrors generate.py:96 ("sampler_overrides = {...} if args.steps else {}").
         sampler_overrides = {"steps": steps} if steps and steps > 0 else {}
+        print(
+            "[TrellisMac] generate "
+            f"pipeline_type={pipeline_type!r} seed={seed} "
+            f"steps={steps} num_samples={num_samples}",
+            flush=True,
+        )
 
         try:
             outputs = pipeline.run(
@@ -149,6 +210,16 @@ class TrellisMacGenerate:
 class TrellisMacExport:
     """Bake PBR textures and export a GLB. OUTPUT_NODE — feeds Preview3D."""
 
+    DESCRIPTION = (
+        "Bakes PBR textures and exports a 3D file to ComfyUI's output folder.\n\n"
+        "Automatically picks the best bake method:\n"
+        "  1. Metal GPU bake (fastest, via o_voxel + mtldiffrast)\n"
+        "  2. KDTree CPU fallback (xatlas UV unwrap + scipy — same quality, slower)\n"
+        "  3. Vertex colors only (no bake, if no voxel data)\n\n"
+        "Mesh is pre-simplified to ≤200K faces before baking.\n"
+        "The glb_path output plugs into ComfyUI's built-in Preview 3D node."
+    )
+
     @classmethod
     def INPUT_TYPES(cls):
         return {
@@ -159,7 +230,7 @@ class TrellisMacExport:
                     {"default": "TrellisMac/3D", "multiline": False},
                 ),
                 "file_format": (["glb", "obj", "ply"],),
-                "texture_size": ([512, 1024, 2048],),
+                "texture_size": (["1024", "512", "2048"],),
                 "bake_texture": ("BOOLEAN", {"default": True}),
             },
             "optional": {
@@ -178,6 +249,11 @@ class TrellisMacExport:
                bake_texture, also_obj=False):
         import folder_paths
         from pathlib import Path
+
+        try:
+            texture_size = int(texture_size)
+        except (TypeError, ValueError):
+            raise ValueError(f"texture_size must be 512, 1024, or 2048; got {texture_size!r}")
 
         # Resolve an output path the same way the reference ExportMesh node
         # does (ComfyUI-Trellis2-ref/nodes.py:904): folder_paths handles the
