@@ -86,7 +86,7 @@ Then verify:
 /path/to/ComfyUI/.venv/bin/python custom_nodes/ComfyUI-TrellisMac/doctor.py
 ```
 
-After that, open ComfyUI normally.
+After that, open ComfyUI with one of the options below.
 
 If you prefer to install manually, the ComfyUI Python environment needs:
 
@@ -126,14 +126,33 @@ ln -s /path/to/ComfyUI-TrellisMac /path/to/ComfyUI/custom_nodes/ComfyUI-TrellisM
 /path/to/ComfyUI/.venv/bin/python custom_nodes/ComfyUI-TrellisMac/doctor.py
 ```
 
-4. **Launch ComfyUI normally**.
+4. **Launch ComfyUI with MPS fallback enabled**.
 
-For best MPS compatibility, make sure ComfyUI starts with `PYTORCH_ENABLE_MPS_FALLBACK=1`. If your launcher does not set it, launch manually like:
+TRELLIS.2 on Apple Silicon needs `PYTORCH_ENABLE_MPS_FALLBACK=1` set **before PyTorch imports**. This is the only setting that has to be present every time ComfyUI starts.
+
+Pick one:
+
+#### Option A: Use the included launcher
+
+For a normal source-style ComfyUI install, double-click or run:
 
 ```bash
-cd /path/to/ComfyUI
-PYTORCH_ENABLE_MPS_FALLBACK=1 TRELLIS_MAC_PATH=/path/to/trellis-mac python main.py
+custom_nodes/ComfyUI-TrellisMac/launch_comfy_trellis.command
 ```
+
+This sets `PYTORCH_ENABLE_MPS_FALLBACK=1`, reads `config.json` for `TRELLIS_MAC_PATH`, and starts ComfyUI.
+
+#### Option B: Keep using your usual ComfyUI launcher
+
+Set the env var for your current macOS login session:
+
+```bash
+launchctl setenv PYTORCH_ENABLE_MPS_FALLBACK 1
+```
+
+Then fully quit and reopen ComfyUI normally. If you reboot or log out, run the command again.
+
+This does not install anything and is generally safe: it tells PyTorch to use CPU fallback for unsupported MPS ops instead of crashing. The tradeoff is that some unsupported ops may run slower.
 
 5. **Load the example workflow**: `workflows/mesh_only.json`
 
@@ -143,8 +162,7 @@ It looks in this order (first win):
 
 1. **`TRELLIS_MAC_PATH`** env var — set it if trellis-mac is in a non-standard location
 2. **`config.json`** next to this plugin — the Loader node's `trellis_mac_path` input writes here (persists across runs)
-3. **Heuristic** — walks up the directory tree looking for a sibling `trellis-mac/`
-4. **Common sibling layouts** — walks upward from this plugin and looks for nearby `trellis-mac/` directories
+3. **Heuristic** — walks upward from this plugin and looks for nearby `trellis-mac/` directories
 
 ---
 
@@ -258,6 +276,16 @@ The ComfyUI Python environment is missing trellis-mac dependencies. Run:
 ### `RuntimeError: Invalid buffer size`
 
 Check that `steps` is not accidentally set to a huge value. Use `steps = 0` for TRELLIS.2 defaults. The example workflow uses `512 - fast`, `steps = 0`, and `num_samples = 1`.
+
+### MPS fallback warning in `doctor.py`
+
+Run ComfyUI with `PYTORCH_ENABLE_MPS_FALLBACK=1`. Either use `launch_comfy_trellis.command` or run:
+
+```bash
+launchctl setenv PYTORCH_ENABLE_MPS_FALLBACK 1
+```
+
+Then restart ComfyUI normally.
 
 ---
 
