@@ -39,7 +39,7 @@ This pack instead wraps the **exact code path already proven to work on Mac** �
 
 ### 1. trellis-mac (the model + backends)
 
-You need a working [trellis-mac](https://github.com/shivampkumar/trellis-mac) install. If you've already run its `setup.sh` and generated a `.glb` with `generate.py`, you're good — the model weights (~16 GB), Metal backends, and patched pipeline are all there.
+You need a working [trellis-mac](https://github.com/shivampkumar/trellis-mac) checkout. If you've already run its `setup.sh` and generated a `.glb` with `generate.py`, you're good — the model weights (~16 GB), local dependency repos, Metal backends, and patched pipeline are all there.
 
 ```bash
 git clone https://github.com/shivampkumar/trellis-mac
@@ -71,7 +71,9 @@ If `trellis-mac` already generated successfully for you, you've already done thi
 
 Any recent ComfyUI install works. The key requirement is that the **same Python environment that launches ComfyUI** can import both ComfyUI dependencies and the trellis-mac dependencies.
 
-For most users, that means installing the trellis-mac dependencies into your ComfyUI Python environment, not launching modern ComfyUI with trellis-mac's venv. The trellis-mac venv often lacks ComfyUI dependencies such as `SQLAlchemy`.
+Do **not** launch ComfyUI with `trellis-mac/.venv/bin/python`. That environment is for the standalone CLI and often lacks ComfyUI dependencies such as `SQLAlchemy`.
+
+Instead, keep launching ComfyUI with its normal Python and run this plugin's installer once. The installer is basically the ComfyUI-env version of `trellis-mac/setup.sh`: it installs the TRELLIS-side packages into ComfyUI's Python, installs the local `trellis-mac/deps/*` packages, and writes `config.json` so the node pack knows where `trellis-mac` lives.
 
 The easiest path is to use `install.py` after this repo is in `custom_nodes/`:
 
@@ -88,18 +90,7 @@ Then verify:
 
 After that, open ComfyUI with one of the options below.
 
-If you prefer to install manually, the ComfyUI Python environment needs:
-
-```bash
-python -m pip install accelerate easydict kornia imageio opencv-python-headless xatlas fast-simplification
-python -m pip install /path/to/trellis-mac/deps/utils3d
-MACOSX_DEPLOYMENT_TARGET=12.0 python -m pip install --no-build-isolation \
-  /path/to/trellis-mac/deps/mtlbvh \
-  /path/to/trellis-mac/deps/mtldiffrast \
-  /path/to/trellis-mac/deps/mtlmesh \
-  /path/to/trellis-mac/deps/mtlgemm \
-  /path/to/trellis-mac/deps/trellis2-apple/o-voxel
-```
+Manual pip installs are possible, but `install.py` is the recommended path because it uses the exact Python executable you ran it with and keeps the local Metal package paths together.
 
 If you use ComfyUI Desktop, its Python environment may be hidden inside the Desktop-managed install. Use the Python executable that appears in your ComfyUI startup log.
 
