@@ -36,10 +36,6 @@ import sys
 
 # --- path resolution --------------------------------------------------------
 
-# Editable fallback. Change this if you move trellis-mac and don't want to
-# use the env var / config.json / heuristic lookup below.
-_FALLBACK_PATH = "/Users/danvilela/Code/AI/trellis-mac"
-
 _CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
 
 
@@ -59,7 +55,7 @@ def resolve_trellis_mac_path() -> str:
       1. TRELLIS_MAC_PATH env var.
       2. config.json next to this plugin (written by the Loader's save action).
       3. Heuristic: walk up from this file looking for a sibling trellis-mac/.
-      4. Hardcoded _FALLBACK_PATH.
+      4. Common sibling layouts near this plugin and ComfyUI.
 
     Raises RuntimeError if a candidate is set but doesn't look right.
     """
@@ -78,38 +74,43 @@ def resolve_trellis_mac_path() -> str:
         except (json.JSONDecodeError, OSError):
             pass
 
-    # Heuristic: walk up from this plugin directory.
+    # Heuristic: walk up from this plugin directory and look for nearby
+    # trellis-mac clones. This covers layouts like:
+    #   Code/AI/ComfyUI-TrellisMac
+    #   Code/AI/trellis-mac
+    # and:
+    #   ComfyUI/custom_nodes/ComfyUI-TrellisMac
+    #   ComfyUI/../trellis-mac
     here = os.path.dirname(os.path.abspath(__file__))
     root = here
     for _ in range(8):
-        sibling = os.path.join(root, "trellis-mac")
-        if _looks_like_trellis_mac(sibling):
-            candidates.append(("heuristic", sibling))
+        for rel in ("trellis-mac", "../trellis-mac", "../../trellis-mac"):
+            candidate = os.path.abspath(os.path.join(root, rel))
+            if _looks_like_trellis_mac(candidate):
+                candidates.append(("heuristic", candidate))
+                break
+        if candidates and candidates[-1][0] == "heuristic":
             break
         parent = os.path.dirname(root)
         if parent == root:
             break
         root = parent
 
-    candidates.append(("fallback", _FALLBACK_PATH))
-
     for source, path in candidates:
         if os.path.isabs(path):
             path = os.path.expanduser(path)
         if _looks_like_trellis_mac(path):
             return os.path.abspath(path)
-        # If a non-fallback candidate was explicitly set but is wrong, fail
-        # loudly rather than silently falling through to the fallback.
-        if source != "fallback":
-            raise RuntimeError(
-                f"trellis-mac path from {source} ({path}) does not look right: "
-                f"expected a directory containing TRELLIS.2/trellis2 and stubs/. "
-                f"Fix it, clear TRELLIS_MAC_PATH, or edit config.json."
-            )
+        raise RuntimeError(
+            f"trellis-mac path from {source} ({path}) does not look right: "
+            f"expected a directory containing TRELLIS.2/trellis2 and stubs/. "
+            f"Fix it, clear TRELLIS_MAC_PATH, or edit config.json."
+        )
 
     raise RuntimeError(
-        f"Could not locate trellis-mac. Set TRELLIS_MAC_PATH or edit "
-        f"config.json next to this plugin. (Last tried: {_FALLBACK_PATH})"
+        "Could not locate trellis-mac. Set TRELLIS_MAC_PATH, enter the path "
+        "in the Loader node's trellis_mac_path field, or place trellis-mac "
+        "near this plugin as a sibling directory."
     )
 
 

@@ -13,7 +13,7 @@
 
 ---
 
-> **⚠️ This is NOT a standalone plugin.** It wraps [trellis-mac](https://github.com/shivampkumar/trellis-mac) — you need both repos. This plugin provides the ComfyUI nodes; trellis-mac provides the model weights, Metal backends, patched pipeline, and venv with all dependencies.
+> **⚠️ This is NOT a standalone plugin.** It wraps [trellis-mac](https://github.com/shivampkumar/trellis-mac) — you need both repos. This plugin provides the ComfyUI nodes; trellis-mac provides the patched TRELLIS.2 source, Metal backends, and setup scripts.
 >
 > TL;DR: `git clone trellis-mac && ./setup.sh` first, then symlink this into ComfyUI.
 
@@ -67,15 +67,26 @@ huggingface-cli login
 
 If `trellis-mac` already generated successfully for you, you've already done this and can skip it.
 
-### 3. ComfyUI
+### 3. ComfyUI Python environment
 
-Any recent ComfyUI install works. The key requirement: **you must launch ComfyUI using trellis-mac's Python environment** so the nodes can import `trellis2`, `o_voxel`, `flex_gemm`, and the Metal backends.
+Any recent ComfyUI install works. The key requirement is that the **same Python environment that launches ComfyUI** can import both ComfyUI dependencies and the trellis-mac dependencies.
 
-ComfyUI may need a couple of extra deps that aren't in trellis-mac's venv:
+For most users, that means installing the trellis-mac dependencies into your ComfyUI Python environment, not launching modern ComfyUI with trellis-mac's venv. The trellis-mac venv often lacks ComfyUI dependencies such as `SQLAlchemy`.
+
+At minimum, the ComfyUI Python environment needs:
 
 ```bash
-/path/to/trellis-mac/.venv/bin/pip install einops torchsde
+python -m pip install accelerate easydict kornia imageio opencv-python-headless xatlas fast-simplification
+python -m pip install /path/to/trellis-mac/deps/utils3d
+MACOSX_DEPLOYMENT_TARGET=12.0 python -m pip install --no-build-isolation \
+  /path/to/trellis-mac/deps/mtlbvh \
+  /path/to/trellis-mac/deps/mtldiffrast \
+  /path/to/trellis-mac/deps/mtlmesh \
+  /path/to/trellis-mac/deps/mtlgemm \
+  /path/to/trellis-mac/deps/trellis2-apple/o-voxel
 ```
+
+If you use ComfyUI Desktop, its Python environment may be hidden inside the Desktop-managed install. Use the Python executable that appears in your ComfyUI startup log.
 
 ---
 
@@ -87,14 +98,18 @@ ComfyUI may need a couple of extra deps that aren't in trellis-mac's venv:
 ln -s /path/to/ComfyUI-TrellisMac /path/to/ComfyUI/custom_nodes/ComfyUI-TrellisMac
 ```
 
-2. **Launch ComfyUI** with trellis-mac's venv:
+2. **Install trellis-mac dependencies into the Python environment that launches ComfyUI**.
+
+See [ComfyUI Python environment](#3-comfyui-python-environment). This is the most common source of setup errors.
+
+3. **Launch ComfyUI** with MPS fallback enabled:
 
 ```bash
 cd /path/to/ComfyUI
-/path/to/trellis-mac/.venv/bin/python main.py
+PYTORCH_ENABLE_MPS_FALLBACK=1 TRELLIS_MAC_PATH=/path/to/trellis-mac python main.py
 ```
 
-3. **Load the example workflow**: `workflows/mesh_only.json`
+4. **Load the example workflow**: `workflows/mesh_only.json`
 
 ### How the plugin finds trellis-mac
 
@@ -103,7 +118,7 @@ It looks in this order (first win):
 1. **`TRELLIS_MAC_PATH`** env var — set it if trellis-mac is in a non-standard location
 2. **`config.json`** next to this plugin — the Loader node's `trellis_mac_path` input writes here (persists across runs)
 3. **Heuristic** — walks up the directory tree looking for a sibling `trellis-mac/`
-4. **Fallback** — the hardcoded path in `_pipeline.py` (you can edit it)
+4. **Common sibling layouts** — walks upward from this plugin and looks for nearby `trellis-mac/` directories
 
 ---
 
@@ -132,7 +147,7 @@ The core node. Takes a ComfyUI image, runs the full TRELLIS.2 pipeline, outputs 
 | `pipeline` | TRELLIS_PIPELINE | *(from Loader)* | The loaded pipeline |
 | `image` | IMAGE | *(from LoadImage)* | Input image (any ComfyUI image node) |
 | `seed` | INT | `42` | Random seed |
-| `pipeline_type` | COMBO | `512` | `512` (fastest) · `1024` · `1024_cascade` (best quality) |
+| `pipeline_type` | COMBO | `512 - fast` | Maps to CLI values: `512` · `1024` · `1024_cascade` |
 | `steps` | INT | `0` | Sampler steps per phase (`0` = use pipeline defaults, usually 12) |
 | `num_samples` | INT | `1` | Number of meshes to generate |
 
@@ -199,7 +214,19 @@ You need to [accept the license](#-2-huggingface-model-access-gated-models) for 
 
 ### Nodes don't appear in ComfyUI
 
-Make sure you're using trellis-mac's venv (`/path/to/trellis-mac/.venv/bin/python main.py`) and the symlink is in `custom_nodes/`. Check ComfyUI's terminal output for import errors.
+Make sure the node folder is in `custom_nodes/`, restart ComfyUI, and check the terminal output for import errors.
+
+### `ModuleNotFoundError: No module named 'sqlalchemy'`
+
+You are probably launching ComfyUI with trellis-mac's venv. Launch ComfyUI with its normal Python environment and install the trellis-mac dependencies into that environment instead.
+
+### `ModuleNotFoundError: No module named 'easydict'`, `flex_gemm`, or `o_voxel`
+
+The ComfyUI Python environment is missing trellis-mac dependencies. Install the dependencies from [ComfyUI Python environment](#3-comfyui-python-environment).
+
+### `RuntimeError: Invalid buffer size`
+
+Check that `steps` is not accidentally set to a huge value. Use `steps = 0` for TRELLIS.2 defaults. The example workflow uses `512 - fast`, `steps = 0`, and `num_samples = 1`.
 
 ---
 
