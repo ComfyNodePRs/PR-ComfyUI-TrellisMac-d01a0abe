@@ -13,6 +13,12 @@
 
 ---
 
+> **⚠️ This is NOT a standalone plugin.** It wraps [trellis-mac](https://github.com/shivampkumar/trellis-mac) — you need both repos. This plugin provides the ComfyUI nodes; trellis-mac provides the model weights, Metal backends, patched pipeline, and venv with all dependencies.
+>
+> TL;DR: `git clone trellis-mac && ./setup.sh` first, then symlink this into ComfyUI.
+
+---
+
 ## What is this?
 
 A **lean ComfyUI node pack** that wraps [trellis-mac](https://github.com/shivampkumar/trellis-mac) — the Apple Silicon port of Microsoft's [TRELLIS.2](https://github.com/microsoft/TRELLIS) image-to-3D model. Drop an image in, get a textured `.glb` out, preview it in 3D — all on MPS, no NVIDIA required.
