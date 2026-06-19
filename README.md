@@ -15,7 +15,7 @@
 
 > **⚠️ This is NOT a standalone plugin.** It wraps [trellis-mac](https://github.com/shivampkumar/trellis-mac) — you need both repos. This plugin provides the ComfyUI nodes; trellis-mac provides the patched TRELLIS.2 source, Metal backends, and setup scripts.
 >
-> TL;DR: `git clone trellis-mac && ./setup.sh` first, then symlink this into ComfyUI.
+> TL;DR: set up `trellis-mac`, put this repo in `custom_nodes/`, run `install.py` once with ComfyUI's Python, then open ComfyUI normally.
 
 ---
 
@@ -73,7 +73,22 @@ Any recent ComfyUI install works. The key requirement is that the **same Python 
 
 For most users, that means installing the trellis-mac dependencies into your ComfyUI Python environment, not launching modern ComfyUI with trellis-mac's venv. The trellis-mac venv often lacks ComfyUI dependencies such as `SQLAlchemy`.
 
-At minimum, the ComfyUI Python environment needs:
+The easiest path is to use `install.py` after this repo is in `custom_nodes/`:
+
+```bash
+/path/to/ComfyUI/.venv/bin/python custom_nodes/ComfyUI-TrellisMac/install.py \
+  --trellis-mac /path/to/trellis-mac
+```
+
+Then verify:
+
+```bash
+/path/to/ComfyUI/.venv/bin/python custom_nodes/ComfyUI-TrellisMac/doctor.py
+```
+
+After that, open ComfyUI normally.
+
+If you prefer to install manually, the ComfyUI Python environment needs:
 
 ```bash
 python -m pip install accelerate easydict kornia imageio opencv-python-headless xatlas fast-simplification
@@ -98,18 +113,29 @@ If you use ComfyUI Desktop, its Python environment may be hidden inside the Desk
 ln -s /path/to/ComfyUI-TrellisMac /path/to/ComfyUI/custom_nodes/ComfyUI-TrellisMac
 ```
 
-2. **Install trellis-mac dependencies into the Python environment that launches ComfyUI**.
+2. **Install trellis-mac dependencies into the Python environment that launches ComfyUI**:
 
-See [ComfyUI Python environment](#3-comfyui-python-environment). This is the most common source of setup errors.
+```bash
+/path/to/ComfyUI/.venv/bin/python custom_nodes/ComfyUI-TrellisMac/install.py \
+  --trellis-mac /path/to/trellis-mac
+```
 
-3. **Launch ComfyUI** with MPS fallback enabled:
+3. **Run the doctor**:
+
+```bash
+/path/to/ComfyUI/.venv/bin/python custom_nodes/ComfyUI-TrellisMac/doctor.py
+```
+
+4. **Launch ComfyUI normally**.
+
+For best MPS compatibility, make sure ComfyUI starts with `PYTORCH_ENABLE_MPS_FALLBACK=1`. If your launcher does not set it, launch manually like:
 
 ```bash
 cd /path/to/ComfyUI
 PYTORCH_ENABLE_MPS_FALLBACK=1 TRELLIS_MAC_PATH=/path/to/trellis-mac python main.py
 ```
 
-4. **Load the example workflow**: `workflows/mesh_only.json`
+5. **Load the example workflow**: `workflows/mesh_only.json`
 
 ### How the plugin finds trellis-mac
 
@@ -222,7 +248,12 @@ You are probably launching ComfyUI with trellis-mac's venv. Launch ComfyUI with 
 
 ### `ModuleNotFoundError: No module named 'easydict'`, `flex_gemm`, or `o_voxel`
 
-The ComfyUI Python environment is missing trellis-mac dependencies. Install the dependencies from [ComfyUI Python environment](#3-comfyui-python-environment).
+The ComfyUI Python environment is missing trellis-mac dependencies. Run:
+
+```bash
+/path/to/ComfyUI/.venv/bin/python custom_nodes/ComfyUI-TrellisMac/install.py \
+  --trellis-mac /path/to/trellis-mac
+```
 
 ### `RuntimeError: Invalid buffer size`
 
