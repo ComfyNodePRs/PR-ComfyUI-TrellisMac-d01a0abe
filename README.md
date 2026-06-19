@@ -61,7 +61,7 @@ TRELLIS.2 uses two gated models that require you to accept their license on Hugg
 Then authenticate:
 
 ```bash
-huggingface-cli login
+hf auth login
 # Paste your HF token (get one at https://huggingface.co/settings/tokens)
 ```
 
@@ -254,7 +254,7 @@ Expected on some meshes. `mtlbvh` can crash on very large meshes. The KDTree fal
 
 ### "Not logged into HuggingFace" / model download fails
 
-You need to [accept the license](#-2-huggingface-model-access-gated-models) for the gated models and authenticate with `huggingface-cli login`.
+You need to [accept the license](#-2-huggingface-model-access-gated-models) for the gated models and authenticate with `hf auth login`.
 
 ### Nodes don't appear in ComfyUI
 
